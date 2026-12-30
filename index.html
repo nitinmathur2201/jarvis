@@ -21,6 +21,7 @@
       --danger: #fb7185;
       --success: #34d399;
       --warning: #fbbf24;
+      --whatsapp: #25d366;
       --safe-top: env(safe-area-inset-top, 16px);
       --safe-bottom: env(safe-area-inset-bottom, 16px);
     }
@@ -71,8 +72,8 @@
 
     .alert-banner {
       display: none;
-      background: rgba(251, 191, 36, 0.16);
-      border: 1px solid rgba(251, 191, 36, 0.5);
+      background: rgba(251, 191, 36, 0.18);
+      border: 1px solid rgba(251, 191, 36, 0.6);
       color: #fef3c7;
       border-radius: 14px;
       padding: 12px 14px;
@@ -226,12 +227,16 @@
       color: var(--text);
       border-radius: 8px;
       padding: 4px 8px;
-      font-size: 12px;
+      font-size: 11px;
       cursor: pointer;
     }
     .icon-btn.cal {
       border-color: rgba(56, 189, 248, 0.45);
       color: #7dd3fc;
+    }
+    .icon-btn.wa {
+      border-color: rgba(37, 211, 102, 0.45);
+      color: #4ade80;
     }
 
     .cmd-bar {
@@ -308,7 +313,7 @@
         <button class="chip" data-cmd="Give me my daily briefing">Daily Briefing</button>
         <button class="chip" data-cmd="Read important emails">Important Mail</button>
         <button class="chip" data-cmd="What are my meetings today?">My Meetings</button>
-        <button class="chip" data-cmd="Remind me to send the project deck at 5 PM">Add Reminder</button>
+        <button class="chip" data-cmd="Remind me to send the project deck in 2 minutes">Add Reminder</button>
         <button class="chip" data-cmd="Schedule meeting with Alex at 4 PM">Add Meeting</button>
       </div>
     </section>
@@ -320,18 +325,20 @@
     </div>
 
     <section class="card" id="listContainer"></section>
-    <p class="tip">For lock-screen alerts on iPhone, tap <strong>+ Calendar</strong> next to any reminder to add it to Apple Calendar with a native alarm.</p>
+    <p class="tip">Tip: Tap <strong>+ Calendar</strong> for lock-screen alarms on iPhone, or <strong>💬 WhatsApp</strong> to send the reminder to yourself.</p>
   </div>
 
   <div class="cmd-bar">
     <form class="cmd-inner" id="cmdForm">
-      <input id="cmdInput" type="text" placeholder="Ask Jarvis (e.g. Remind me to call Mom at 6 PM)" autocomplete="off" />
+      <input id="cmdInput" type="text" placeholder="e.g. Remind me in 2 min or at 6:30 PM" autocomplete="off" />
       <button type="submit">Send</button>
     </form>
   </div>
 
   <script>
     const STORAGE_KEY = "jarvis_pwa_state_v1";
+    // Optional: put your own WhatsApp number with country code (e.g. "919876543210") to skip chat selection
+    const MY_WHATSAPP_NUMBER = "";
 
     const defaultState = {
       reminders: [
@@ -375,6 +382,18 @@
       document.getElementById("alertBanner").classList.remove("show");
     };
 
+    function playBeep() {
+      try {
+        const ctx = new (window.AudioContext || window.webkitAudioContext)();
+        const osc = ctx.createOscillator();
+        osc.type = "sine";
+        osc.frequency.setValueAtTime(880, ctx.currentTime);
+        osc.connect(ctx.destination);
+        osc.start();
+        osc.stop(ctx.currentTime + 0.35);
+      } catch {}
+    }
+
     function speak(text) {
       document.getElementById("jarvisReply").textContent = text;
       if ("speechSynthesis" in window) {
@@ -388,26 +407,48 @@
       }
     }
 
-    function extractTime(text) {
-      const m = text.match(/\b(\d{1,2}(?::\d{2})?\s?(?:am|pm))\b/i);
-      return m ? m[1].toUpperCase() : "Today";
+    // Supports: "in 2 min", "in 1 hour", "6:30 PM", "6.30pm", "18:30", "6 PM"
+    function parseDueTimestamp(text) {
+      const now = Date.now();
+
+      const rel = text.match(/in\s+(\d+)\s*(sec|second|min|minute|hr|hour)s?/i);
+      if (rel) {
+        const val = parseInt(rel[1], 10);
+        const unit = rel[2].toLowerCase();
+        const mult = unit.startsWith("h") ? 3600000 : unit.startsWith("m") ? 60000 : 1000;
+        return now + val * mult;
+      }
+
+      const m12 = text.match(/(\d{1,2})(?:[:.](\d{2}))?\s?(am|pm)/i);
+      if (m12) {
+        let hours = parseInt(m12[1], 10);
+        const minutes = m12[2] ? parseInt(m12[2], 10) : 0;
+        const period = m12[3].toLowerCase();
+        if (period === "pm" && hours !== 12) hours += 12;
+        if (period === "am" && hours === 12) hours = 0;
+        const target = new Date();
+        target.setHours(hours, minutes, 0, 0);
+        if (target.getTime() <= now) target.setDate(target.getDate() + 1);
+        return target.getTime();
+      }
+
+      const m24 = text.match(/([01]?\d|2[0-3]):([0-5]\d)/);
+      if (m24) {
+        const target = new Date();
+        target.setHours(parseInt(m24[1], 10), parseInt(m24[2], 10), 0, 0);
+        if (target.getTime() <= now) target.setDate(target.getDate() + 1);
+        return target.getTime();
+      }
+
+      return null;
     }
 
-    function parseDueTimestamp(text) {
-      const m = text.match(/\b(\d{1,2})(?::(\d{2}))?\s?(am|pm)\b/i);
-      if (!m) return null;
-      let hours = parseInt(m[1], 10);
-      const minutes = m[2] ? parseInt(m[2], 10) : 0;
-      const period = m[3].toLowerCase();
-      if (period === "pm" && hours !== 12) hours += 12;
-      if (period === "am" && hours === 12) hours = 0;
-
-      const target = new Date();
-      target.setHours(hours, minutes, 0, 0);
-      if (target.getTime() <= Date.now()) {
-        target.setDate(target.getDate() + 1);
+    function formatDueLabel(dueAt, fallbackText) {
+      if (dueAt) {
+        return new Date(dueAt).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
       }
-      return target.getTime();
+      const m = fallbackText.match(/(\d{1,2}(?:[:.]\d{2})?\s?(?:am|pm))/i);
+      return m ? m[1].toUpperCase() : "Today";
     }
 
     function toICSDate(ms) {
@@ -420,7 +461,8 @@
       if (!rem) return;
       const startMs = rem.dueAt || (Date.now() + 5 * 60 * 1000);
       const endMs = startMs + 15 * 60 * 1000;
-      const safeTitle = rem.text.replace(/[\r\n]+/g, " ");
+      const safeTitle = rem.text.replace(/[
+]+/g, " ");
       const ics = [
         "BEGIN:VCALENDAR",
         "VERSION:2.0",
@@ -438,7 +480,8 @@
         "END:VALARM",
         "END:VEVENT",
         "END:VCALENDAR"
-      ].join("\r\n");
+      ].join("
+");
 
       const blob = new Blob([ics], { type: "text/calendar;charset=utf-8" });
       const url = URL.createObjectURL(blob);
@@ -450,6 +493,16 @@
       document.body.removeChild(a);
       setTimeout(() => URL.revokeObjectURL(url), 1000);
       speak(`Opening Apple Calendar event for: ${rem.text}`);
+    };
+
+    window.sendToWhatsApp = (id) => {
+      const rem = state.reminders.find(x => x.id === id);
+      if (!rem) return;
+      const msg = encodeURIComponent(`Jarvis Reminder: ${rem.text} (${rem.time})`);
+      const url = MY_WHATSAPP_NUMBER
+        ? `https://wa.me/${MY_WHATSAPP_NUMBER}?text=${msg}`
+        : `https://wa.me/?text=${msg}`;
+      window.open(url, "_blank");
     };
 
     async function ensureNotificationPermission() {
@@ -467,6 +520,8 @@
           changed = true;
           const msg = `Reminder: ${rem.text}`;
           showBanner(`⏰ ${msg}`);
+          playBeep();
+          if (navigator.vibrate) navigator.vibrate([200, 100, 200]);
           speak(msg);
           if ("Notification" in window && Notification.permission === "granted") {
             try { new Notification("Jarvis Reminder", { body: rem.text }); } catch {}
@@ -476,7 +531,6 @@
       if (changed) saveState();
     }
 
-    // Check due reminders every 5 seconds while the app is open
     setInterval(checkDueReminders, 5000);
 
     document.getElementById("testAlertBtn").addEventListener("click", () => {
@@ -521,10 +575,11 @@
       }
 
       if (lower.includes("schedule") || lower.includes("add meeting") || lower.includes("book meeting")) {
-        const time = extractTime(text);
+        const dueAt = parseDueTimestamp(text);
+        const time = formatDueLabel(dueAt, text);
         const title = text
           .replace(/^(schedule|add meeting|book meeting)\s*/i, "")
-          .replace(/\b(at|for)\s+\d{1,2}(?::\d{2})?\s?(?:am|pm)\b/i, "")
+          .replace(/(at|for)\s+\d{1,2}(?:[:.]\d{2})?\s?(?:am|pm)?/i, "")
           .trim() || "New Meeting";
         state.meetings.push({ id: Date.now(), title, time });
         activeTab = "meetings";
@@ -547,16 +602,17 @@
 
       if (lower.includes("remind me") || lower.includes("add reminder") || lower.includes("note")) {
         ensureNotificationPermission();
-        const time = extractTime(text);
         const dueAt = parseDueTimestamp(text);
+        const time = formatDueLabel(dueAt, text);
         const cleaned = text
           .replace(/^(remind me to|remind me|add reminder|take a note|note)\s*/i, "")
-          .replace(/\b(at|by)\s+\d{1,2}(?::\d{2})?\s?(?:am|pm)\b/i, "")
+          .replace(/in\s+\d+\s*(sec|second|min|minute|hr|hour)s?/i, "")
+          .replace(/(at|by)\s+\d{1,2}(?:[:.]\d{2})?\s?(?:am|pm)?/i, "")
           .trim() || text;
         state.reminders.unshift({ id: Date.now(), text: cleaned, time, dueAt, notified: false, done: false });
         activeTab = "reminders";
         saveState();
-        speak(dueAt ? `Reminder set: ${cleaned} for ${time}. Tap + Calendar for a lock-screen alarm.` : `Reminder saved: ${cleaned}.`);
+        speak(dueAt ? `Reminder set: ${cleaned} for ${time}. Tap + Calendar for a lock-screen alarm or WhatsApp to message yourself.` : `Reminder saved: ${cleaned}.`);
         return;
       }
 
@@ -594,6 +650,7 @@
             </div>
             <div style="display:flex;gap:5px;flex-wrap:wrap;justify-content:flex-end;">
               <button class="icon-btn cal" onclick="exportToCalendar(${rem.id})">+ Calendar</button>
+              <button class="icon-btn wa" onclick="sendToWhatsApp(${rem.id})">💬 WhatsApp</button>
               <button class="icon-btn" onclick="toggleReminder(${rem.id})">${rem.done ? "Undo" : "Done"}</button>
               <button class="icon-btn" onclick="deleteReminder(${rem.id})">✕</button>
             </div>
