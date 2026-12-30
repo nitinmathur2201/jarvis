@@ -152,6 +152,11 @@
       color: #bae6fd;
       cursor: pointer;
     }
+    .chip.warn {
+      background: rgba(251, 191, 36, 0.14);
+      border-color: rgba(251, 191, 36, 0.4);
+      color: #fde68a;
+    }
 
     .tabs {
       display: grid;
@@ -224,6 +229,10 @@
       font-size: 12px;
       cursor: pointer;
     }
+    .icon-btn.cal {
+      border-color: rgba(56, 189, 248, 0.45);
+      color: #7dd3fc;
+    }
 
     .cmd-bar {
       position: fixed;
@@ -295,6 +304,7 @@
       <button class="orb-btn" id="micBtn" aria-label="Tap to speak">🎙️</button>
       <p id="jarvisReply">Good day. Tap the orb to speak or type a command below.</p>
       <div class="chips">
+        <button class="chip warn" id="testAlertBtn">⏱ Test Alert (10s)</button>
         <button class="chip" data-cmd="Give me my daily briefing">Daily Briefing</button>
         <button class="chip" data-cmd="Read important emails">Important Mail</button>
         <button class="chip" data-cmd="What are my meetings today?">My Meetings</button>
@@ -310,7 +320,7 @@
     </div>
 
     <section class="card" id="listContainer"></section>
-    <p class="tip">Tip: In Safari on iPhone, tap <strong>Share → Add to Home Screen</strong> to install Jarvis. Keep Jarvis open for live due-time alerts.</p>
+    <p class="tip">For lock-screen alerts on iPhone, tap <strong>+ Calendar</strong> next to any reminder to add it to Apple Calendar with a native alarm.</p>
   </div>
 
   <div class="cmd-bar">
@@ -400,14 +410,55 @@
       return target.getTime();
     }
 
+    function toICSDate(ms) {
+      const d = new Date(ms);
+      return d.toISOString().replace(/[-:]/g, "").split(".")[0] + "Z";
+    }
+
+    window.exportToCalendar = (id) => {
+      const rem = state.reminders.find(x => x.id === id);
+      if (!rem) return;
+      const startMs = rem.dueAt || (Date.now() + 5 * 60 * 1000);
+      const endMs = startMs + 15 * 60 * 1000;
+      const safeTitle = rem.text.replace(/[\r\n]+/g, " ");
+      const ics = [
+        "BEGIN:VCALENDAR",
+        "VERSION:2.0",
+        "PRODID:-//Jarvis AI//EN",
+        "BEGIN:VEVENT",
+        `UID:jarvis-${rem.id}@local`,
+        `DTSTAMP:${toICSDate(Date.now())}`,
+        `DTSTART:${toICSDate(startMs)}`,
+        `DTEND:${toICSDate(endMs)}`,
+        `SUMMARY:${safeTitle}`,
+        "BEGIN:VALARM",
+        "TRIGGER:-PT0M",
+        "ACTION:DISPLAY",
+        `DESCRIPTION:${safeTitle}`,
+        "END:VALARM",
+        "END:VEVENT",
+        "END:VCALENDAR"
+      ].join("\r\n");
+
+      const blob = new Blob([ics], { type: "text/calendar;charset=utf-8" });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = `jarvis-reminder-${rem.id}.ics`;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+      speak(`Opening Apple Calendar event for: ${rem.text}`);
+    };
+
     async function ensureNotificationPermission() {
       if ("Notification" in window && Notification.permission === "default") {
         try { await Notification.requestPermission(); } catch {}
       }
     }
 
-    // Check due reminders every 15 seconds while the app is open
-    setInterval(() => {
+    function checkDueReminders() {
       const now = Date.now();
       let changed = false;
       for (const rem of state.reminders) {
@@ -418,12 +469,32 @@
           showBanner(`⏰ ${msg}`);
           speak(msg);
           if ("Notification" in window && Notification.permission === "granted") {
-            new Notification("Jarvis Reminder", { body: rem.text });
+            try { new Notification("Jarvis Reminder", { body: rem.text }); } catch {}
           }
         }
       }
       if (changed) saveState();
-    }, 15000);
+    }
+
+    // Check due reminders every 5 seconds while the app is open
+    setInterval(checkDueReminders, 5000);
+
+    document.getElementById("testAlertBtn").addEventListener("click", () => {
+      ensureNotificationPermission();
+      const dueAt = Date.now() + 10000;
+      const timeStr = new Date(dueAt).toLocaleTimeString([], { hour: "numeric", minute: "2-digit", second: "2-digit" });
+      state.reminders.unshift({
+        id: Date.now(),
+        text: "Test Alert (Jarvis live check)",
+        time: timeStr,
+        dueAt,
+        notified: false,
+        done: false
+      });
+      activeTab = "reminders";
+      saveState();
+      speak("Test alert scheduled for 10 seconds from now. Keep Jarvis open.");
+    });
 
     function handleCommand(raw) {
       const text = raw.trim();
@@ -485,11 +556,10 @@
         state.reminders.unshift({ id: Date.now(), text: cleaned, time, dueAt, notified: false, done: false });
         activeTab = "reminders";
         saveState();
-        speak(dueAt ? `Reminder set: ${cleaned} for ${time}. I'll alert you then.` : `Reminder saved: ${cleaned}.`);
+        speak(dueAt ? `Reminder set: ${cleaned} for ${time}. Tap + Calendar for a lock-screen alarm.` : `Reminder saved: ${cleaned}.`);
         return;
       }
 
-      // Default: save voice note as a reminder so nothing is lost
       state.reminders.unshift({ id: Date.now(), text, time: "Note", dueAt: null, notified: false, done: false });
       activeTab = "reminders";
       saveState();
@@ -522,7 +592,8 @@
               <div class="item-title">${alertedBadge}${escapeHtml(rem.text)}</div>
               <div class="item-meta">Due: ${escapeHtml(rem.time)}</div>
             </div>
-            <div style="display:flex;gap:6px;">
+            <div style="display:flex;gap:5px;flex-wrap:wrap;justify-content:flex-end;">
+              <button class="icon-btn cal" onclick="exportToCalendar(${rem.id})">+ Calendar</button>
               <button class="icon-btn" onclick="toggleReminder(${rem.id})">${rem.done ? "Undo" : "Done"}</button>
               <button class="icon-btn" onclick="deleteReminder(${rem.id})">✕</button>
             </div>
@@ -600,7 +671,7 @@
       });
     });
 
-    document.querySelectorAll(".chip").forEach(btn => {
+    document.querySelectorAll(".chip[data-cmd]").forEach(btn => {
       btn.addEventListener("click", () => handleCommand(btn.dataset.cmd));
     });
 
@@ -611,7 +682,6 @@
       input.value = "";
     });
 
-    // Voice recognition setup
     const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
     const micBtn = document.getElementById("micBtn");
     const statusEl = document.getElementById("voiceStatus");
