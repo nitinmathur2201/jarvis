@@ -1,0 +1,595 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="Jarvis" />
+  <meta name="theme-color" content="#070b14" />
+  <title>Jarvis — AI Assistant</title>
+  <style>
+    :root {
+      --bg: #070b14;
+      --card: rgba(17, 25, 42, 0.72);
+      --card-border: rgba(100, 180, 255, 0.16);
+      --accent: #38bdf8;
+      --accent-glow: rgba(56, 189, 248, 0.45);
+      --accent-2: #818cf8;
+      --text: #f1f5f9;
+      --muted: #94a3b8;
+      --danger: #fb7185;
+      --success: #34d399;
+      --warning: #fbbf24;
+      --safe-top: env(safe-area-inset-top, 16px);
+      --safe-bottom: env(safe-area-inset-bottom, 16px);
+    }
+
+    * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+
+    body {
+      margin: 0;
+      font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", "Segoe UI", Roboto, sans-serif;
+      background:
+        radial-gradient(circle at 20% 0%, rgba(56, 189, 248, 0.18), transparent 40%),
+        radial-gradient(circle at 90% 20%, rgba(129, 140, 248, 0.16), transparent 45%),
+        var(--bg);
+      color: var(--text);
+      min-height: 100vh;
+      padding: calc(var(--safe-top) + 12px) 16px calc(var(--safe-bottom) + 96px);
+    }
+
+    .container { max-width: 480px; margin: 0 auto; }
+
+    header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-bottom: 18px;
+    }
+
+    .brand h1 {
+      margin: 0;
+      font-size: 26px;
+      letter-spacing: 0.4px;
+      background: linear-gradient(90deg, #fff, #7dd3fc);
+      -webkit-background-clip: text;
+      -webkit-text-fill-color: transparent;
+    }
+
+    .brand span { font-size: 12px; color: var(--muted); }
+
+    .status-pill {
+      font-size: 11px;
+      padding: 6px 10px;
+      border-radius: 999px;
+      background: rgba(52, 211, 153, 0.12);
+      border: 1px solid rgba(52, 211, 153, 0.35);
+      color: var(--success);
+      font-weight: 600;
+    }
+
+    .orb-card {
+      background: var(--card);
+      border: 1px solid var(--card-border);
+      backdrop-filter: blur(18px);
+      -webkit-backdrop-filter: blur(18px);
+      border-radius: 24px;
+      padding: 20px 16px;
+      text-align: center;
+      margin-bottom: 16px;
+      box-shadow: 0 12px 36px rgba(0, 0, 0, 0.35);
+    }
+
+    .orb-btn {
+      width: 92px;
+      height: 92px;
+      border-radius: 50%;
+      border: none;
+      margin: 4px auto 14px;
+      display: grid;
+      place-items: center;
+      cursor: pointer;
+      color: #fff;
+      font-size: 30px;
+      background: radial-gradient(circle at 30% 30%, #7dd3fc, #2563eb 65%, #312e81);
+      box-shadow: 0 0 28px var(--accent-glow), inset 0 0 14px rgba(255, 255, 255, 0.35);
+      transition: transform 0.2s ease, box-shadow 0.2s ease;
+    }
+
+    .orb-btn:active { transform: scale(0.94); }
+
+    .orb-btn.listening {
+      animation: pulse 1.2s infinite ease-in-out;
+      background: radial-gradient(circle at 30% 30%, #fca5a5, #e11d48 65%, #4c0519);
+      box-shadow: 0 0 36px rgba(251, 113, 133, 0.7);
+    }
+
+    @keyframes pulse {
+      0%, 100% { transform: scale(1); }
+      50% { transform: scale(1.1); }
+    }
+
+    #jarvisReply {
+      margin: 0 0 12px;
+      font-size: 14px;
+      line-height: 1.45;
+      color: #e2e8f0;
+      min-height: 20px;
+    }
+
+    .chips {
+      display: flex;
+      gap: 8px;
+      overflow-x: auto;
+      padding-bottom: 4px;
+      scrollbar-width: none;
+    }
+    .chips::-webkit-scrollbar { display: none; }
+
+    .chip {
+      flex: 0 0 auto;
+      font-size: 12px;
+      padding: 7px 12px;
+      border-radius: 999px;
+      background: rgba(56, 189, 248, 0.12);
+      border: 1px solid rgba(56, 189, 248, 0.28);
+      color: #bae6fd;
+      cursor: pointer;
+    }
+
+    .tabs {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 8px;
+      margin-bottom: 14px;
+    }
+
+    .tab {
+      background: var(--card);
+      border: 1px solid var(--card-border);
+      color: var(--muted);
+      padding: 10px 6px;
+      border-radius: 14px;
+      font-size: 13px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+
+    .tab.active {
+      color: #fff;
+      background: linear-gradient(135deg, rgba(56, 189, 248, 0.28), rgba(129, 140, 248, 0.24));
+      border-color: rgba(56, 189, 248, 0.55);
+    }
+
+    .card {
+      background: var(--card);
+      border: 1px solid var(--card-border);
+      backdrop-filter: blur(16px);
+      -webkit-backdrop-filter: blur(16px);
+      border-radius: 18px;
+      padding: 14px;
+      margin-bottom: 12px;
+    }
+
+    .item {
+      display: flex;
+      justify-content: space-between;
+      align-items: flex-start;
+      gap: 10px;
+      padding: 11px 0;
+      border-bottom: 1px solid rgba(148, 163, 184, 0.12);
+    }
+    .item:last-child { border-bottom: none; padding-bottom: 2px; }
+    .item:first-child { padding-top: 2px; }
+
+    .item-title { font-size: 14px; font-weight: 600; margin-bottom: 3px; }
+    .item-meta { font-size: 12px; color: var(--muted); line-height: 1.35; }
+    .item.done .item-title { text-decoration: line-through; color: var(--muted); }
+
+    .badge {
+      font-size: 10px;
+      font-weight: 700;
+      text-transform: uppercase;
+      padding: 3px 7px;
+      border-radius: 6px;
+      white-space: nowrap;
+    }
+    .badge.important { background: rgba(251, 113, 133, 0.18); color: var(--danger); }
+    .badge.normal { background: rgba(148, 163, 184, 0.16); color: var(--muted); }
+    .badge.time { background: rgba(56, 189, 248, 0.16); color: var(--accent); }
+
+    .icon-btn {
+      background: transparent;
+      border: 1px solid rgba(148, 163, 184, 0.25);
+      color: var(--text);
+      border-radius: 8px;
+      padding: 4px 8px;
+      font-size: 12px;
+      cursor: pointer;
+    }
+
+    .cmd-bar {
+      position: fixed;
+      left: 0;
+      right: 0;
+      bottom: 0;
+      padding: 10px 14px calc(var(--safe-bottom) + 10px);
+      background: rgba(7, 11, 20, 0.9);
+      backdrop-filter: blur(18px);
+      -webkit-backdrop-filter: blur(18px);
+      border-top: 1px solid rgba(148, 163, 184, 0.16);
+    }
+
+    .cmd-inner {
+      max-width: 480px;
+      margin: 0 auto;
+      display: flex;
+      gap: 8px;
+    }
+
+    .cmd-inner input {
+      flex: 1;
+      background: rgba(30, 41, 59, 0.85);
+      border: 1px solid rgba(148, 163, 184, 0.25);
+      border-radius: 14px;
+      padding: 12px 14px;
+      color: var(--text);
+      font-size: 14px;
+      outline: none;
+    }
+
+    .cmd-inner button {
+      background: linear-gradient(135deg, #38bdf8, #6366f1);
+      border: none;
+      border-radius: 14px;
+      padding: 0 16px;
+      color: #fff;
+      font-weight: 700;
+      font-size: 14px;
+      cursor: pointer;
+    }
+
+    .tip {
+      font-size: 12px;
+      color: var(--muted);
+      line-height: 1.45;
+      text-align: center;
+      margin-top: 6px;
+    }
+    .empty { font-size: 13px; color: var(--muted); text-align: center; padding: 12px 0; }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <header>
+      <div class="brand">
+        <h1>JARVIS</h1>
+        <span id="todayLabel">Personal AI Assistant</span>
+      </div>
+      <div class="status-pill" id="voiceStatus">ONLINE</div>
+    </header>
+
+    <section class="orb-card">
+      <button class="orb-btn" id="micBtn" aria-label="Tap to speak">🎙️</button>
+      <p id="jarvisReply">Good day. Tap the orb to speak or type a command below.</p>
+      <div class="chips">
+        <button class="chip" data-cmd="Give me my daily briefing">Daily Briefing</button>
+        <button class="chip" data-cmd="Read important emails">Important Mail</button>
+        <button class="chip" data-cmd="What are my meetings today?">My Meetings</button>
+        <button class="chip" data-cmd="Remind me to send the project deck at 5 PM">Add Reminder</button>
+        <button class="chip" data-cmd="Schedule meeting with Alex at 4 PM">Add Meeting</button>
+      </div>
+    </section>
+
+    <div class="tabs">
+      <button class="tab active" data-tab="reminders">Reminders (<span id="remCount">0</span>)</button>
+      <button class="tab" data-tab="meetings">Calendar (<span id="mtgCount">0</span>)</button>
+      <button class="tab" data-tab="emails">Mail (<span id="mailCount">0</span>)</button>
+    </div>
+
+    <section class="card" id="listContainer"></section>
+    <p class="tip">Tip: In Safari on iPhone, tap <strong>Share → Add to Home Screen</strong> to install Jarvis.</p>
+  </div>
+
+  <div class="cmd-bar">
+    <form class="cmd-inner" id="cmdForm">
+      <input id="cmdInput" type="text" placeholder="Ask Jarvis (e.g. Remind me to call Mom at 6 PM)" autocomplete="off" />
+      <button type="submit">Send</button>
+    </form>
+  </div>
+
+  <script>
+    const STORAGE_KEY = "jarvis_pwa_state_v1";
+
+    const defaultState = {
+      reminders: [
+        { id: 1, text: "Review Q1 roadmap before standup", time: "10:00 AM", done: false },
+        { id: 2, text: "Submit expense report", time: "5:00 PM", done: false }
+      ],
+      meetings: [
+        { id: 1, title: "Product Sync with Design", time: "11:00 AM" },
+        { id: 2, title: "Client Demo Call", time: "3:30 PM" }
+      ],
+      emails: [
+        { id: 1, from: "CEO Office", subject: "Updated launch timeline — review needed", snippet: "Please confirm milestones before 4 PM today.", important: true, read: false },
+        { id: 2, from: "Finance Team", subject: "Invoice #4821 approval", snippet: "Waiting for your sign-off to release payment.", important: true, read: false },
+        { id: 3, from: "Newsletter", subject: "Weekly tech digest", snippet: "Top stories in AI and mobile engineering.", important: false, read: true }
+      ]
+    };
+
+    function loadState() {
+      try {
+        const saved = localStorage.getItem(STORAGE_KEY);
+        return saved ? JSON.parse(saved) : structuredClone(defaultState);
+      } catch {
+        return structuredClone(defaultState);
+      }
+    }
+
+    let state = loadState();
+    let activeTab = "reminders";
+
+    function saveState() {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+      render();
+    }
+
+    function speak(text) {
+      document.getElementById("jarvisReply").textContent = text;
+      if ("speechSynthesis" in window) {
+        try {
+          window.speechSynthesis.cancel();
+          const u = new SpeechSynthesisUtterance(text);
+          u.lang = "en-GB";
+          u.rate = 1.02;
+          window.speechSynthesis.speak(u);
+        } catch {}
+      }
+    }
+
+    function extractTime(text) {
+      const m = text.match(/\b(\d{1,2}(?::\d{2})?\s?(?:am|pm))\b/i);
+      return m ? m[1].toUpperCase() : "Today";
+    }
+
+    function handleCommand(raw) {
+      const text = raw.trim();
+      if (!text) return;
+      const lower = text.toLowerCase();
+
+      if (lower.includes("briefing") || lower.includes("summary")) {
+        const openRem = state.reminders.filter(r => !r.done).length;
+        const impMail = state.emails.filter(e => e.important && !e.read).length;
+        speak(`You have ${state.meetings.length} meetings today, ${impMail} unread important emails, and ${openRem} open reminders.`);
+        return;
+      }
+
+      if (lower.includes("mail") || lower.includes("email")) {
+        activeTab = "emails";
+        render();
+        const imp = state.emails.filter(e => e.important);
+        if (!imp.length) {
+          speak("No important emails in your inbox.");
+        } else {
+          speak(`You have ${imp.length} important emails. Top one is from ${imp[0].from}: ${imp[0].subject}.`);
+        }
+        return;
+      }
+
+      if (lower.includes("schedule") || lower.includes("add meeting") || lower.includes("book meeting")) {
+        const time = extractTime(text);
+        const title = text
+          .replace(/^(schedule|add meeting|book meeting)\s*/i, "")
+          .replace(/\b(at|for)\s+\d{1,2}(?::\d{2})?\s?(?:am|pm)\b/i, "")
+          .trim() || "New Meeting";
+        state.meetings.push({ id: Date.now(), title, time });
+        activeTab = "meetings";
+        saveState();
+        speak(`Meeting scheduled: ${title} at ${time}.`);
+        return;
+      }
+
+      if (lower.includes("meeting") || lower.includes("calendar")) {
+        activeTab = "meetings";
+        render();
+        if (!state.meetings.length) {
+          speak("Your calendar is clear today.");
+        } else {
+          const list = state.meetings.map(m => `${m.title} at ${m.time}`).join(", ");
+          speak(`Today's meetings: ${list}.`);
+        }
+        return;
+      }
+
+      if (lower.includes("remind me") || lower.includes("add reminder") || lower.includes("note")) {
+        const time = extractTime(text);
+        const cleaned = text
+          .replace(/^(remind me to|remind me|add reminder|take a note|note)\s*/i, "")
+          .replace(/\b(at|by)\s+\d{1,2}(?::\d{2})?\s?(?:am|pm)\b/i, "")
+          .trim() || text;
+        state.reminders.unshift({ id: Date.now(), text: cleaned, time, done: false });
+        activeTab = "reminders";
+        saveState();
+        speak(`Reminder saved: ${cleaned} for ${time}.`);
+        return;
+      }
+
+      // Default: save voice note as a reminder so nothing is lost
+      state.reminders.unshift({ id: Date.now(), text, time: "Note", done: false });
+      activeTab = "reminders";
+      saveState();
+      speak(`Got it. I saved "${text}" to your reminders.`);
+    }
+
+    function render() {
+      document.getElementById("remCount").textContent = state.reminders.filter(r => !r.done).length;
+      document.getElementById("mtgCount").textContent = state.meetings.length;
+      document.getElementById("mailCount").textContent = state.emails.filter(e => e.important && !e.read).length;
+
+      document.querySelectorAll(".tab").forEach(btn => {
+        btn.classList.toggle("active", btn.dataset.tab === activeTab);
+      });
+
+      const container = document.getElementById("listContainer");
+      container.innerHTML = "";
+
+      if (activeTab === "reminders") {
+        if (!state.reminders.length) {
+          container.innerHTML = `<div class="empty">No reminders yet. Say "Remind me to..."</div>`;
+          return;
+        }
+        state.reminders.forEach(rem => {
+          const row = document.createElement("div");
+          row.className = `item ${rem.done ? "done" : ""}`;
+          row.innerHTML = `
+            <div>
+              <div class="item-title">${escapeHtml(rem.text)}</div>
+              <div class="item-meta">Due: ${escapeHtml(rem.time)}</div>
+            </div>
+            <div style="display:flex;gap:6px;">
+              <button class="icon-btn" onclick="toggleReminder(${rem.id})">${rem.done ? "Undo" : "Done"}</button>
+              <button class="icon-btn" onclick="deleteReminder(${rem.id})">✕</button>
+            </div>
+          `;
+          container.appendChild(row);
+        });
+      } else if (activeTab === "meetings") {
+        if (!state.meetings.length) {
+          container.innerHTML = `<div class="empty">No meetings scheduled.</div>`;
+          return;
+        }
+        state.meetings.forEach(m => {
+          const row = document.createElement("div");
+          row.className = "item";
+          row.innerHTML = `
+            <div>
+              <div class="item-title">${escapeHtml(m.title)}</div>
+              <div class="item-meta">Calendar Event</div>
+            </div>
+            <div style="display:flex;gap:6px;align-items:center;">
+              <span class="badge time">${escapeHtml(m.time)}</span>
+              <button class="icon-btn" onclick="deleteMeeting(${m.id})">✕</button>
+            </div>
+          `;
+          container.appendChild(row);
+        });
+      } else {
+        state.emails.forEach(mail => {
+          const row = document.createElement("div");
+          row.className = `item ${mail.read ? "done" : ""}`;
+          row.innerHTML = `
+            <div>
+              <div class="item-title">${escapeHtml(mail.subject)}</div>
+              <div class="item-meta"><strong>${escapeHtml(mail.from)}</strong> — ${escapeHtml(mail.snippet)}</div>
+            </div>
+            <div style="display:flex;flex-direction:column;align-items:flex-end;gap:6px;">
+              <span class="badge ${mail.important ? "important" : "normal"}">${mail.important ? "Important" : "Normal"}</span>
+              <button class="icon-btn" onclick="toggleMailRead(${mail.id})">${mail.read ? "Unread" : "Read"}</button>
+            </div>
+          `;
+          container.appendChild(row);
+        });
+      }
+    }
+
+    function escapeHtml(str) {
+      return String(str).replace(/[&<>"']/g, s => ({
+        "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"
+      }[s]));
+    }
+
+    window.toggleReminder = id => {
+      const r = state.reminders.find(x => x.id === id);
+      if (r) r.done = !r.done;
+      saveState();
+    };
+    window.deleteReminder = id => {
+      state.reminders = state.reminders.filter(x => x.id !== id);
+      saveState();
+    };
+    window.deleteMeeting = id => {
+      state.meetings = state.meetings.filter(x => x.id !== id);
+      saveState();
+    };
+    window.toggleMailRead = id => {
+      const m = state.emails.find(x => x.id === id);
+      if (m) m.read = !m.read;
+      saveState();
+    };
+
+    document.querySelectorAll(".tab").forEach(btn => {
+      btn.addEventListener("click", () => {
+        activeTab = btn.dataset.tab;
+        render();
+      });
+    });
+
+    document.querySelectorAll(".chip").forEach(btn => {
+      btn.addEventListener("click", () => handleCommand(btn.dataset.cmd));
+    });
+
+    document.getElementById("cmdForm").addEventListener("submit", e => {
+      e.preventDefault();
+      const input = document.getElementById("cmdInput");
+      handleCommand(input.value);
+      input.value = "";
+    });
+
+    // Voice recognition setup
+    const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+    const micBtn = document.getElementById("micBtn");
+    const statusEl = document.getElementById("voiceStatus");
+
+    let recognition = null;
+    let listening = false;
+
+    if (SpeechRecognition) {
+      recognition = new SpeechRecognition();
+      recognition.lang = "en-US";
+      recognition.interimResults = false;
+      recognition.maxAlternatives = 1;
+
+      recognition.onstart = () => {
+        listening = true;
+        micBtn.classList.add("listening");
+        statusEl.textContent = "LISTENING";
+        document.getElementById("jarvisReply").textContent = "Listening... go ahead.";
+      };
+
+      recognition.onresult = e => {
+        const transcript = e.results[0][0].transcript;
+        handleCommand(transcript);
+      };
+
+      recognition.onerror = () => {
+        document.getElementById("jarvisReply").textContent = "Could not hear that. Try again or type your command below.";
+      };
+
+      recognition.onend = () => {
+        listening = false;
+        micBtn.classList.remove("listening");
+        statusEl.textContent = "ONLINE";
+      };
+    }
+
+    micBtn.addEventListener("click", () => {
+      if (!recognition) {
+        speak("Voice recognition is not supported in this browser. Please type your command below.");
+        return;
+      }
+      if (listening) {
+        recognition.stop();
+      } else {
+        recognition.start();
+      }
+    });
+
+    document.getElementById("todayLabel").textContent = new Date().toLocaleDateString(undefined, {
+      weekday: "long", month: "short", day: "numeric"
+    });
+
+    render();
+  </script>
+</body>
+</html>
