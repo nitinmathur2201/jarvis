@@ -69,6 +69,21 @@
       font-weight: 600;
     }
 
+    .alert-banner {
+      display: none;
+      background: rgba(251, 191, 36, 0.16);
+      border: 1px solid rgba(251, 191, 36, 0.5);
+      color: #fef3c7;
+      border-radius: 14px;
+      padding: 12px 14px;
+      margin-bottom: 14px;
+      font-size: 13px;
+      justify-content: space-between;
+      align-items: center;
+      gap: 10px;
+    }
+    .alert-banner.show { display: flex; }
+
     .orb-card {
       background: var(--card);
       border: 1px solid var(--card-border);
@@ -198,6 +213,7 @@
     .badge.important { background: rgba(251, 113, 133, 0.18); color: var(--danger); }
     .badge.normal { background: rgba(148, 163, 184, 0.16); color: var(--muted); }
     .badge.time { background: rgba(56, 189, 248, 0.16); color: var(--accent); }
+    .badge.alerted { background: rgba(251, 191, 36, 0.18); color: var(--warning); }
 
     .icon-btn {
       background: transparent;
@@ -270,6 +286,11 @@
       <div class="status-pill" id="voiceStatus">ONLINE</div>
     </header>
 
+    <div class="alert-banner" id="alertBanner">
+      <span id="alertText"></span>
+      <button class="icon-btn" onclick="dismissBanner()">OK</button>
+    </div>
+
     <section class="orb-card">
       <button class="orb-btn" id="micBtn" aria-label="Tap to speak">🎙️</button>
       <p id="jarvisReply">Good day. Tap the orb to speak or type a command below.</p>
@@ -289,7 +310,7 @@
     </div>
 
     <section class="card" id="listContainer"></section>
-    <p class="tip">Tip: In Safari on iPhone, tap <strong>Share → Add to Home Screen</strong> to install Jarvis.</p>
+    <p class="tip">Tip: In Safari on iPhone, tap <strong>Share → Add to Home Screen</strong> to install Jarvis. Keep Jarvis open for live due-time alerts.</p>
   </div>
 
   <div class="cmd-bar">
@@ -304,8 +325,8 @@
 
     const defaultState = {
       reminders: [
-        { id: 1, text: "Review Q1 roadmap before standup", time: "10:00 AM", done: false },
-        { id: 2, text: "Submit expense report", time: "5:00 PM", done: false }
+        { id: 1, text: "Review Q1 roadmap before standup", time: "10:00 AM", dueAt: null, notified: false, done: false },
+        { id: 2, text: "Submit expense report", time: "5:00 PM", dueAt: null, notified: false, done: false }
       ],
       meetings: [
         { id: 1, title: "Product Sync with Design", time: "11:00 AM" },
@@ -335,6 +356,15 @@
       render();
     }
 
+    function showBanner(msg) {
+      document.getElementById("alertText").textContent = msg;
+      document.getElementById("alertBanner").classList.add("show");
+    }
+
+    window.dismissBanner = () => {
+      document.getElementById("alertBanner").classList.remove("show");
+    };
+
     function speak(text) {
       document.getElementById("jarvisReply").textContent = text;
       if ("speechSynthesis" in window) {
@@ -352,6 +382,48 @@
       const m = text.match(/\b(\d{1,2}(?::\d{2})?\s?(?:am|pm))\b/i);
       return m ? m[1].toUpperCase() : "Today";
     }
+
+    function parseDueTimestamp(text) {
+      const m = text.match(/\b(\d{1,2})(?::(\d{2}))?\s?(am|pm)\b/i);
+      if (!m) return null;
+      let hours = parseInt(m[1], 10);
+      const minutes = m[2] ? parseInt(m[2], 10) : 0;
+      const period = m[3].toLowerCase();
+      if (period === "pm" && hours !== 12) hours += 12;
+      if (period === "am" && hours === 12) hours = 0;
+
+      const target = new Date();
+      target.setHours(hours, minutes, 0, 0);
+      if (target.getTime() <= Date.now()) {
+        target.setDate(target.getDate() + 1);
+      }
+      return target.getTime();
+    }
+
+    async function ensureNotificationPermission() {
+      if ("Notification" in window && Notification.permission === "default") {
+        try { await Notification.requestPermission(); } catch {}
+      }
+    }
+
+    // Check due reminders every 15 seconds while the app is open
+    setInterval(() => {
+      const now = Date.now();
+      let changed = false;
+      for (const rem of state.reminders) {
+        if (!rem.done && !rem.notified && rem.dueAt && now >= rem.dueAt) {
+          rem.notified = true;
+          changed = true;
+          const msg = `Reminder: ${rem.text}`;
+          showBanner(`⏰ ${msg}`);
+          speak(msg);
+          if ("Notification" in window && Notification.permission === "granted") {
+            new Notification("Jarvis Reminder", { body: rem.text });
+          }
+        }
+      }
+      if (changed) saveState();
+    }, 15000);
 
     function handleCommand(raw) {
       const text = raw.trim();
@@ -403,20 +475,22 @@
       }
 
       if (lower.includes("remind me") || lower.includes("add reminder") || lower.includes("note")) {
+        ensureNotificationPermission();
         const time = extractTime(text);
+        const dueAt = parseDueTimestamp(text);
         const cleaned = text
           .replace(/^(remind me to|remind me|add reminder|take a note|note)\s*/i, "")
           .replace(/\b(at|by)\s+\d{1,2}(?::\d{2})?\s?(?:am|pm)\b/i, "")
           .trim() || text;
-        state.reminders.unshift({ id: Date.now(), text: cleaned, time, done: false });
+        state.reminders.unshift({ id: Date.now(), text: cleaned, time, dueAt, notified: false, done: false });
         activeTab = "reminders";
         saveState();
-        speak(`Reminder saved: ${cleaned} for ${time}.`);
+        speak(dueAt ? `Reminder set: ${cleaned} for ${time}. I'll alert you then.` : `Reminder saved: ${cleaned}.`);
         return;
       }
 
       // Default: save voice note as a reminder so nothing is lost
-      state.reminders.unshift({ id: Date.now(), text, time: "Note", done: false });
+      state.reminders.unshift({ id: Date.now(), text, time: "Note", dueAt: null, notified: false, done: false });
       activeTab = "reminders";
       saveState();
       speak(`Got it. I saved "${text}" to your reminders.`);
@@ -442,9 +516,10 @@
         state.reminders.forEach(rem => {
           const row = document.createElement("div");
           row.className = `item ${rem.done ? "done" : ""}`;
+          const alertedBadge = rem.notified && !rem.done ? `<span class="badge alerted">Due</span> ` : "";
           row.innerHTML = `
             <div>
-              <div class="item-title">${escapeHtml(rem.text)}</div>
+              <div class="item-title">${alertedBadge}${escapeHtml(rem.text)}</div>
               <div class="item-meta">Due: ${escapeHtml(rem.time)}</div>
             </div>
             <div style="display:flex;gap:6px;">
